@@ -212,6 +212,7 @@ class InMemoryStore(BaseStore):
             self._batch_search(search_ops, queryinmem_store, results)
 
         to_embed = self._extract_texts(put_ops)
+        self._clear_stale_vectors(put_ops)
         if to_embed and self.index_config and self.embeddings:
             embeddings = self.embeddings.embed_documents(list(to_embed))
             self._insertinmem_store(to_embed, embeddings)
@@ -227,6 +228,7 @@ class InMemoryStore(BaseStore):
             self._batch_search(search_ops, queryinmem_store, results)
 
         to_embed = self._extract_texts(put_ops)
+        self._clear_stale_vectors(put_ops)
         if to_embed and self.index_config and self.embeddings:
             embeddings = await self.embeddings.aembed_documents(list(to_embed))
             self._insertinmem_store(to_embed, embeddings)
@@ -423,6 +425,14 @@ class InMemoryStore(BaseStore):
                     created_at=datetime.now(UTC),
                     updated_at=datetime.now(UTC),
                 )
+
+    def _clear_stale_vectors(
+        self, put_ops: dict[tuple[tuple[str, ...], str], PutOp]
+    ) -> None:
+        """Drop an overwritten item's vectors before its new value is indexed."""
+        for (namespace, key), op in put_ops.items():
+            if op.value is not None:
+                self._vectors[namespace].pop(key, None)
 
     def _extract_texts(
         self, put_ops: dict[tuple[tuple[str, ...], str], PutOp]

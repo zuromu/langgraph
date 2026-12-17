@@ -915,6 +915,59 @@ async def test_async_vector_update_with_embedding(
     assert not any(r.key == "doc4" for r in results_new)
 
 
+def test_vector_update_with_index_false_clears_stale_embedding(
+    fake_embeddings: CharacterEmbeddings,
+) -> None:
+    """Overwriting an indexed item with index=False drops its old embeddings."""
+    store = InMemoryStore(
+        index={"dims": fake_embeddings.dims, "embed": fake_embeddings}
+    )
+    store.put(("test",), "doc1", {"text": "zany zebra Xerxes"})
+    assert store.search(("test",), query="zany zebra Xerxes")[0].score is not None
+
+    store.put(("test",), "doc1", {"text": "zany zebra Xerxes"}, index=False)
+
+    results = store.search(("test",), query="zany zebra Xerxes")
+    assert [(r.key, r.score) for r in results] == [("doc1", None)]
+
+
+async def test_async_vector_update_with_index_false_clears_stale_embedding(
+    fake_embeddings: CharacterEmbeddings,
+) -> None:
+    """aput with index=False drops the embeddings of the overwritten item."""
+    store = InMemoryStore(
+        index={"dims": fake_embeddings.dims, "embed": fake_embeddings}
+    )
+    await store.aput(("test",), "doc1", {"text": "zany zebra Xerxes"})
+    results = await store.asearch(("test",), query="zany zebra Xerxes")
+    assert results[0].score is not None
+
+    await store.aput(("test",), "doc1", {"text": "zany zebra Xerxes"}, index=False)
+
+    results = await store.asearch(("test",), query="zany zebra Xerxes")
+    assert [(r.key, r.score) for r in results] == [("doc1", None)]
+
+
+def test_vector_update_without_indexed_field_clears_stale_embedding(
+    fake_embeddings: CharacterEmbeddings,
+) -> None:
+    """An overwrite that removes the indexed field drops its old embeddings."""
+    store = InMemoryStore(
+        index={
+            "dims": fake_embeddings.dims,
+            "embed": fake_embeddings,
+            "fields": ["text"],
+        }
+    )
+    store.put(("test",), "doc1", {"text": "zany zebra Xerxes"})
+    assert store.search(("test",), query="zany zebra Xerxes")[0].score is not None
+
+    store.put(("test",), "doc1", {"other": "no indexed field"})
+
+    results = store.search(("test",), query="zany zebra Xerxes")
+    assert [(r.key, r.score) for r in results] == [("doc1", None)]
+
+
 def test_vector_search_with_filters(fake_embeddings: CharacterEmbeddings) -> None:
     """Test combining vector search with filters."""
     inmem_store = InMemoryStore(
