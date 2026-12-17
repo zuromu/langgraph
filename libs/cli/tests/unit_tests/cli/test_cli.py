@@ -251,6 +251,30 @@ services:
     assert clean_empty_lines(actual_stdin) == expected_stdin
 
 
+def test_prepare_args_and_stdin_with_base_image() -> None:
+    config_path = pathlib.Path(__file__).parent / "langgraph.json"
+    config = validate_config(
+        Config(dependencies=[".", "../../.."], graphs={"agent": "agent.py:graph"})
+    )
+
+    _, actual_stdin = prepare_args_and_stdin(
+        capabilities=DEFAULT_DOCKER_CAPABILITIES,
+        config_path=config_path,
+        config=config,
+        docker_compose=None,
+        port=8000,
+        watch=False,
+        base_image="my-registry/custom-api",
+    )
+
+    from_lines = [
+        line.strip()
+        for line in actual_stdin.splitlines()
+        if line.strip().startswith("FROM ")
+    ]
+    assert from_lines == ["FROM my-registry/custom-api:3.11"]
+
+
 def test_version_option() -> None:
     """Test the --version option of the CLI."""
     runner = CliRunner()

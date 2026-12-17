@@ -1034,7 +1034,7 @@ def prepare_args_and_stdin(
         config_path,
         config,
         watch=watch,
-        base_image=langgraph_cli.config.default_base_image(config),
+        base_image=base_image,
         api_version=api_version,
         image=image,
         engine_runtime_mode=engine_runtime_mode,
