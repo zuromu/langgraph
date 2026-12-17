@@ -39,6 +39,7 @@ from langchain_core.tools import tool
 from langchain_core.utils.aiter import aclosing
 from langchain_core.version import VERSION as LANGCHAIN_CORE_VERSION
 from langgraph.cache.base import BaseCache
+from langgraph.cache.memory import InMemoryCache
 from langgraph.checkpoint.base import (
     BaseCheckpointSaver,
     ChannelVersions,
@@ -8523,6 +8524,34 @@ async def test_no_redundant_put_writes_for_cached_task(
     assert len(non_null) == 2, (
         f"Expected 2 task IDs in put_writes (ask + entrypoint), got {len(non_null)}"
     )
+
+
+async def test_cache_lookup_does_not_rescan_pending_tasks() -> None:
+    """Each pushed task must cost one cache lookup, not one per pending task."""
+    looked_up: list[int] = []
+    started: list[int] = []
+    gate = asyncio.Event()
+
+    class CountingCache(InMemoryCache):
+        async def aget(self, keys):
+            looked_up.append(len(keys))
+            return await super().aget(keys)
+
+    @task(cache_policy=CachePolicy())
+    async def child(i: int) -> int:
+        started.append(i)
+        if len(started) == 20:
+            gate.set()
+        await gate.wait()
+        return i
+
+    @entrypoint(cache=CountingCache())
+    async def flow(count: int) -> list[int]:
+        return await asyncio.gather(*(child(i) for i in range(count)))
+
+    assert await flow.ainvoke(20) == list(range(20))
+    # Scheduling the 20th task used to look up all 20 pending tasks at once.
+    assert max(looked_up) == 1
 
 
 async def test_node_before_interrupt_resume_graph_api(

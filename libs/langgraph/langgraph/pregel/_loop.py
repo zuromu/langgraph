@@ -4,7 +4,7 @@ import asyncio
 import binascii
 import concurrent.futures
 from collections import defaultdict, deque
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import (
     AbstractAsyncContextManager,
     AbstractContextManager,
@@ -2082,12 +2082,17 @@ class AsyncPregelLoop(PregelLoop, AbstractAsyncContextManager):
         )
 
     async def amatch_cached_writes(self) -> Sequence[PregelExecutableTask]:
+        return await self._amatch_cached_writes(self.tasks.values())
+
+    async def _amatch_cached_writes(
+        self, tasks: Iterable[PregelExecutableTask]
+    ) -> Sequence[PregelExecutableTask]:
         if self.cache is None:
             return []
         matched: list[PregelExecutableTask] = []
         if cached := {
             (t.cache_key.ns, t.cache_key.key): t
-            for t in self.tasks.values()
+            for t in tasks
             if t.cache_key and not t.writes
         }:
             for key, values in (await self.cache.aget(tuple(cached))).items():
@@ -2100,7 +2105,11 @@ class AsyncPregelLoop(PregelLoop, AbstractAsyncContextManager):
         self, task: PregelExecutableTask, write_idx: int, call: Call | None = None
     ) -> PregelExecutableTask | None:
         if pushed := super().accept_push(task, write_idx, call):
-            for task in await self.amatch_cached_writes():
+            # Only the task just pushed can be resolved from the cache here;
+            # rescanning every pending task made scheduling n concurrent
+            # cached tasks do O(n^2) cache lookups. The match at the start of
+            # each step still covers tasks pushed earlier.
+            for task in await self._amatch_cached_writes((pushed,)):
                 self.put_writes(task.id, task.writes, cached=True)
         return pushed
 
