@@ -141,6 +141,12 @@ def test_get_text_at_path() -> None:
     item_fields = get_text_at_path(nested_data, "items[*].{id,value}")
     assert set(item_fields) == {"1", "2", "3", "first", "second", "third"}
 
+    name_and_first_value = get_text_at_path(nested_data, "{name,items[0].value}")
+    assert set(name_and_first_value) == {"test", "first"}
+
+    name_and_item_values = get_text_at_path(nested_data, "{name,items[*].value}")
+    assert set(name_and_item_values) == {"test", "first", "second", "third"}
+
     all_tags = get_text_at_path(nested_data, "items[*].tags[*]")
     assert set(all_tags) == {"x", "y", "z", "w"}
 
