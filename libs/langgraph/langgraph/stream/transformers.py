@@ -323,7 +323,7 @@ class MessagesTransformer(StreamTransformer):
                 return
             message_id = event.get("message_id")
             stream = self._make_stream(
-                namespace=[],
+                namespace=list(self._scope_list),
                 node=node,
                 message_id=str(message_id) if message_id is not None else None,
             )
@@ -340,7 +340,9 @@ class MessagesTransformer(StreamTransformer):
                 del self._by_run[run_id]
 
     def _route_whole_message(self, message: BaseMessage, *, node: str | None) -> None:
-        stream = self._make_stream(namespace=[], node=node, message_id=message.id)
+        stream = self._make_stream(
+            namespace=list(self._scope_list), node=node, message_id=message.id
+        )
         for evt in message_to_events(message, message_id=message.id):
             stream.dispatch(evt)
         self._log.push(stream)

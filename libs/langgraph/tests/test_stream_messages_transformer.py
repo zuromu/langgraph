@@ -54,13 +54,14 @@ def _proto_event(
     *,
     run_id: str = "run-1",
     node: str = "llm",
+    namespace: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build a messages ProtocolEvent carrying a protocol event dict (v2 path)."""
     return {
         "type": "event",
         "method": "messages",
         "params": {
-            "namespace": [],
+            "namespace": namespace if namespace is not None else [],
             "timestamp": TS,
             "data": (event, {"langgraph_node": node, "run_id": run_id}),
         },
@@ -95,23 +96,24 @@ def _whole_msg(
     msg_id: str = "msg-10",
     *,
     node: str = "node",
+    namespace: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build a messages ProtocolEvent carrying a completed AIMessage."""
     return {
         "type": "event",
         "method": "messages",
         "params": {
-            "namespace": [],
+            "namespace": namespace if namespace is not None else [],
             "timestamp": TS,
             "data": (AIMessage(content=text, id=msg_id), {"langgraph_node": node}),
         },
     }
 
 
-def _make_sync_transformer() -> tuple[
-    MessagesTransformer, StreamChannel[ChatModelStream]
-]:
-    t = MessagesTransformer()
+def _make_sync_transformer(
+    scope: tuple[str, ...] = (),
+) -> tuple[MessagesTransformer, StreamChannel[ChatModelStream]]:
+    t = MessagesTransformer(scope=scope)
     log: StreamChannel[ChatModelStream] = t.init()["messages"]
     log._bind(is_async=False)
     # Subscribe up front so pushes during process() are retained.
@@ -195,6 +197,31 @@ class TestProtocolEventRouting:
         (stream,) = _unstamped(log._items)
         assert isinstance(stream, ChatModelStream)
         assert stream.message_id == "run-1"
+
+    def test_scoped_stream_carries_transformer_namespace(self) -> None:
+        t, log = _make_sync_transformer(scope=("agent:abc",))
+        t.process(
+            _proto_event(
+                {"event": "message-start", "role": "ai", "message_id": "run-1"},
+                run_id="run-1",
+                namespace=["agent:abc"],
+            )
+        )
+        log.close()
+        (stream,) = _unstamped(log._items)
+        assert stream.namespace == ["agent:abc"]
+
+    def test_root_scoped_stream_keeps_empty_namespace(self) -> None:
+        t, log = _make_sync_transformer()
+        t.process(
+            _proto_event(
+                {"event": "message-start", "role": "ai", "message_id": "run-1"},
+                run_id="run-1",
+            )
+        )
+        log.close()
+        (stream,) = _unstamped(log._items)
+        assert stream.namespace == []
 
     def test_full_lifecycle_yields_done_stream(self) -> None:
         t, log = _make_sync_transformer()
@@ -386,6 +413,13 @@ class TestWholeMessageFallback:
             "content-block-finish",
             "message-finish",
         ]
+
+    def test_scoped_whole_message_stream_carries_transformer_namespace(self) -> None:
+        t, log = _make_sync_transformer(scope=("agent:abc",))
+        t.process(_whole_msg("done", namespace=["agent:abc"]))
+        log.close()
+        (stream,) = _unstamped(log._items)
+        assert stream.namespace == ["agent:abc"]
 
 
 # ---------------------------------------------------------------------------
