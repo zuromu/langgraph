@@ -332,6 +332,28 @@ def _drain_cancelled(task: asyncio.Task[Any]) -> None:
         task.exception()
 
 
+async def _cancel_and_wait(task: asyncio.Task[Any]) -> None:
+    """Cancel ``task`` and wait for it to finish unwinding.
+
+    A coroutine that catches ``CancelledError`` may still run async cleanup
+    before it exits. Waiting here keeps a retry from starting while the
+    timed-out attempt is still running.
+    """
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        current = asyncio.current_task()
+        if current is not None and current.cancelling() > 0:
+            # The wait itself was cancelled: propagate that instead of
+            # turning it into a timeout error and a retry.
+            raise
+    except Exception:
+        # The attempt failed while unwinding; the timeout is still the
+        # outcome, and the exception has been retrieved.
+        pass
+
+
 def _start_timed_attempt(
     task: PregelExecutableTask, config: RunnableConfig, timeout: _ResolvedTimeout
 ) -> _AttemptContext | None:
@@ -483,8 +505,7 @@ async def _arun_with_timeout(
                 elapsed = time.monotonic() - start
                 scope.close()
                 task.writes.clear()
-                bg.cancel()
-                bg.add_done_callback(_drain_cancelled)
+                await _cancel_and_wait(bg)
                 raise NodeTimeoutError(
                     task.name,
                     elapsed,

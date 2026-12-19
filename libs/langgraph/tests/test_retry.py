@@ -834,6 +834,48 @@ async def test_arun_with_retry_timeout_fires_async():
 
 
 @pytest.mark.anyio
+async def test_arun_with_retry_starts_retry_after_timed_out_attempt_unwinds():
+    """A retry must not start while the timed-out attempt is still unwinding."""
+    events: list[str] = []
+    attempts = 0
+
+    class CleanupProc:
+        async def ainvoke(self, input, config):
+            nonlocal attempts
+            attempts += 1
+            attempt = attempts
+            events.append(f"attempt{attempt}: start")
+            try:
+                if attempt == 1:
+                    await asyncio.sleep(1.0)
+                return "ok"
+            except asyncio.CancelledError:
+                # Async cleanup before unwinding, like a node closing a
+                # client or flushing a buffer in `except CancelledError`.
+                await asyncio.sleep(0.05)
+                events.append(f"attempt{attempt}: cleanup done")
+                raise
+
+    policy = RetryPolicy(
+        max_attempts=2,
+        initial_interval=0.0,
+        jitter=False,
+        retry_on=NodeTimeoutError,
+    )
+    task = _make_task(
+        CleanupProc(), timeout=_idle_timeout(0.05), retry_policy=(policy,)
+    )
+    assert await arun_with_retry(task, retry_policy=None) == "ok"
+    # Give a retry that did not wait time to finish the old attempt's cleanup.
+    await asyncio.sleep(0.1)
+    assert events == [
+        "attempt1: start",
+        "attempt1: cleanup done",
+        "attempt2: start",
+    ]
+
+
+@pytest.mark.anyio
 async def test_arun_with_retry_run_timeout_is_not_refreshed_by_heartbeat():
     class HeartbeatingProc:
         async def ainvoke(self, input, config):
