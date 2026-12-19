@@ -1133,15 +1133,21 @@ class PregelLoop:
                 delta_channels_with_pending_writes(self.specs, carried)
             )
         # apply NULL writes
-        if null_writes := [
+        # Writes for the null task accumulate across Commands on one
+        # checkpoint, so they arrive here as several successive updates to
+        # the same channel, not as concurrent ones. Apply them one at a time,
+        # in arrival order: a single batch would make LastValue reject two
+        # values for one key (InvalidUpdateError) instead of keeping the
+        # latest.
+        for c, v in (
             w[1:]
             for w in (*self.checkpoint_pending_writes, *carried)
             if w[0] == NULL_TASK_ID
-        ]:
+        ):
             null_updated_channels = apply_writes(
                 self.checkpoint,
                 self.channels,
-                [PregelTaskWrites((), INPUT, null_writes, [])],
+                [PregelTaskWrites((), INPUT, [(c, v)], [])],
                 self.checkpointer_get_next_version,
                 self.trigger_to_nodes,
             )

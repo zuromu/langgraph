@@ -5012,6 +5012,35 @@ def test_interrupt_multiple(
     ]
 
 
+def test_interrupt_multiple_resumes_with_update_on_plain_key(
+    sync_checkpointer: BaseCheckpointSaver,
+):
+    class State(TypedDict, total=False):
+        status: str
+        answers: str
+
+    def ask_twice(state: State):
+        first = interrupt("first question")
+        second = interrupt("second question")
+        return {"answers": f"{first},{second}"}
+
+    builder = StateGraph(State)
+    builder.add_node("ask_twice", ask_twice)
+    builder.add_edge(START, "ask_twice")
+    graph = builder.compile(checkpointer=sync_checkpointer)
+    config = {"configurable": {"thread_id": "1"}}
+
+    graph.invoke({"status": "new"}, config)
+    graph.invoke(Command(resume="A", update={"status": "answered 1"}), config)
+    result = graph.invoke(Command(resume="B", update={"status": "answered 2"}), config)
+
+    assert result == {"status": "answered 2", "answers": "A,B"}
+    assert graph.get_state(config).values == {
+        "status": "answered 2",
+        "answers": "A,B",
+    }
+
+
 def test_interrupt_loop(sync_checkpointer: BaseCheckpointSaver):
     class State(TypedDict):
         age: int
